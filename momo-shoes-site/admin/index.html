@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Administration | Momo Shoes</title>
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/admin/admin.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <section id="login-view" class="login-card" aria-labelledby="login-title" hidden>
+      <a class="brand" href="/"><span class="brand-mark">M</span><span>Momo Shoes<small>ESPACE ADMINISTRATEUR</small></span></a>
+      <h1 id="login-title">Bon retour.</h1>
+      <p>Connectez-vous pour gérer les annonces de la boutique.</p>
+      <form id="login-form">
+        <label for="password">Mot de passe administrateur</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button class="primary" type="submit">Se connecter <span aria-hidden="true">→</span></button>
+        <p class="message" id="login-message" role="alert"></p>
+      </form>
+      <a class="back-link" href="/">← Retour à la boutique</a>
+    </section>
+
+    <section id="dashboard-view" hidden>
+      <header class="topbar">
+        <a class="brand" href="/"><span class="brand-mark">M</span><span>Momo Shoes<small>GESTION DE LA BOUTIQUE</small></span></a>
+        <div class="top-actions"><a class="text-link" href="/" target="_blank" rel="noopener">Voir la boutique ↗</a><button id="logout" class="quiet">Déconnexion</button></div>
+      </header>
+      <section class="intro">
+        <div><p class="eyebrow">ESPACE ADMINISTRATEUR</p><h1>Vos annonces, en un endroit.</h1><p class="sub">Ajoutez des modèles, ajustez vos prix et choisissez ce que vos clients voient.</p></div>
+        <button id="new-product" class="primary">＋ Ajouter une annonce</button>
+      </section>
+      <section class="stats" aria-label="Résumé du catalogue">
+        <article><span class="stat-label">Toutes les annonces</span><strong id="total-count">0</strong><span class="stat-note">dans votre catalogue</span></article>
+        <article><span class="stat-label">En ligne</span><strong id="published-count">0</strong><span class="stat-note">visibles en boutique</span></article>
+        <article><span class="stat-label">Brouillons</span><strong id="draft-count">0</strong><span class="stat-note">masqués des clients</span></article>
+      </section>
+      <section class="catalogue">
+        <div class="catalogue-heading"><div><h2>Catalogue</h2><p>Modifiez ou retirez vos produits à tout moment.</p></div><label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Rechercher un modèle" aria-label="Rechercher une annonce"></label></div>
+        <p id="page-message" class="message" role="status"></p>
+        <div class="table-wrap"><table><thead><tr><th>Produit</th><th>Catégorie</th><th>Prix</th><th>Statut</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody id="products"></tbody></table></div>
+        <div id="empty" class="empty" hidden><span>✳</span><h3>Aucun résultat</h3><p>Essayez une autre recherche ou créez une nouvelle annonce.</p></div>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="product-dialog">
+    <form id="product-form" method="dialog">
+      <div class="dialog-head"><div><p class="eyebrow">CATALOGUE</p><h2 id="form-title">Nouvelle annonce</h2></div><button type="button" class="close" id="close-dialog" aria-label="Fermer">×</button></div>
+      <input type="hidden" name="id">
+      <div class="form-grid">
+        <label class="wide">Nom du modèle<input name="n" maxlength="160" required placeholder="Ex. Nike Air Force 1"></label>
+        <label>Marque<input name="b" maxlength="100" required placeholder="Ex. Nike"></label>
+        <label>Prix (FCFA)<input name="p" type="number" min="1" step="1" required placeholder="35000"></label>
+        <label>Pointures disponibles<input name="s" required placeholder="38, 39, 40, 41"></label>
+        <label>Couleur<input name="c" maxlength="100" required placeholder="Noir / Blanc"></label>
+        <label>Catégorie<input name="cat" maxlength="100" required placeholder="Sneakers"></label>
+        <label class="wide">Image (chemin du site ou URL HTTPS)<input name="img" maxlength="500" required placeholder="images/produit-12.webp ou https://…"></label>
+        <label class="wide">Description<textarea name="d" maxlength="2000" rows="3" placeholder="Décrivez le modèle, sa couleur et ses détails."></textarea></label>
+      </div>
+      <label class="publish-toggle"><input name="published" type="checkbox" checked><span class="toggle-mark"></span><span><b>Publier l’annonce</b><small>Elle sera visible dans la boutique.</small></span></label>
+      <p id="form-message" class="message" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="quiet" id="cancel-dialog">Annuler</button><button class="primary" type="submit">Enregistrer l’annonce</button></div>
+    </form>
+  </dialog>
+  <dialog id="delete-dialog" class="confirm-dialog"><form method="dialog"><span class="warning-mark">!</span><h2>Supprimer cette annonce ?</h2><p>Cette action est définitive. Le produit n’apparaîtra plus dans le catalogue.</p><div class="dialog-actions"><button class="quiet" value="cancel">Annuler</button><button id="confirm-delete" class="danger" value="confirm">Supprimer</button></div></form></dialog>
+</body>
+</html>
