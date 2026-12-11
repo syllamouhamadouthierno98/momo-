@@ -1,0 +1,13 @@
+[
+  {"id":1,"n":"Sneakers Inhale A$AP ROCKY x PUMA","b":"Puma","p":35000,"s":[38,39,40,41,42,43,44,45],"c":"Rouge / Noir","cat":"Sneakers","img":"images/produit-1.webp","d":"Collaboration A$AP ROCKY x PUMA, modèle Inhale, coloris rouge et noir."},
+  {"id":2,"n":"A$AP Rocky x PUMA Inhale Distressed Canvas Alpine Snow","b":"Puma","p":35000,"s":[38,39,40,41,42,43,44,45],"c":"Beige / Rouge","cat":"Sneakers","img":"images/produit-2.webp","d":"Collaboration A$AP ROCKY x PUMA, Inhale Distressed Canvas, coloris Alpine Snow."},
+  {"id":3,"n":"Nike Air Force 1 Low « GTA VI » White/Fire Pink","b":"Nike","p":45000,"s":[40,41,42,43,44,45],"c":"Blanc / Rose","cat":"Sneakers","img":"images/produit-3.webp","d":"Nike Air Force 1 Low édition « GTA VI », coloris White/Fire Pink."},
+  {"id":4,"n":"Birkenstock Boston","b":"Birkenstock","p":30000,"s":[40,41,42,43,44,45],"c":"Vert kaki","cat":"Sandales et mules","img":"images/produit-4.webp","d":"Birkenstock Boston, coloris vert kaki."},
+  {"id":5,"n":"Birkenstock Arizona","b":"Birkenstock","p":30000,"s":[37,38,39,40,41,42,43,44,45],"c":"Beige","cat":"Sandales et mules","img":"images/produit-5.webp","d":"Birkenstock Arizona, coloris beige."},
+  {"id":6,"n":"Birkenstock Arizona noir","b":"Birkenstock","p":30000,"s":[37,38,39,40,41,42,43,44,45],"c":"Noir","cat":"Sandales et mules","img":"images/produit-6.webp","d":"Birkenstock Arizona, coloris noir."},
+  {"id":7,"n":"Birkenstock Boston noir","b":"Birkenstock","p":30000,"s":[38,39,40,41,42,43,44,45],"c":"Noir","cat":"Sandales et mules","img":"images/produit-7.webp","d":"Birkenstock Boston, coloris noir."},
+  {"id":8,"n":"Birkenstock Boston gris","b":"Birkenstock","p":30000,"s":[38,39,40,41,42,43,44,45],"c":"gris","cat":"Sneakers","img":"images/produit-8.webp","d":"Birkenstock Boston, coloris gris."},
+  {"id":9,"n":"Birkenstock Boston marron","b":"Birkenstock","p":30000,"s":[38,39,40,41,42,43,44,45],"c":"marron","cat":"Sneakers","img":"images/produit-9.webp","d":"Birkenstock Boston, coloris marron."},
+  {"id":10,"n":"Birkenstock Boston café","b":"Birkenstock","p":30000,"s":[38,39,40,41,42,43,44,45],"c":"café","cat":"Sneakers","img":"images/produit-10.webp","d":"Birkenstock Boston, coloris café."},
+  {"id":11,"n":"Birkenstock Boston beige","b":"Birkenstock","p":30000,"s":[38,39,40,41,42,43,44,45],"c":"beige","cat":"Sneakers","img":"images/produit-11.webp","d":"Birkenstock Boston, coloris beige."}
+]

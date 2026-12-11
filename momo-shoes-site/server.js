@@ -1,0 +1,185 @@
+require('dotenv').config();
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const express = require('express');
+const { Pool } = require('pg');
+
+const required = ['DATABASE_URL', 'ADMIN_PASSWORD', 'SESSION_SECRET'];
+const missing = required.filter(key => !process.env[key]);
+if (missing.length) {
+  console.error(`Configuration manquante : ${missing.join(', ')}. Consultez le fichier README.`);
+  process.exit(1);
+}
+if (process.env.ADMIN_PASSWORD.length < 16 || process.env.SESSION_SECRET.length < 32) {
+  console.error('ADMIN_PASSWORD doit contenir au moins 16 caractères et SESSION_SECRET au moins 32.');
+  process.exit(1);
+}
+
+const app = express();
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: Number(process.env.DB_POOL_SIZE) || 5 });
+const COOKIE = 'momo_admin';
+const SESSION_SECONDS = 8 * 60 * 60;
+const loginAttempts = new Map();
+const productsDir = path.join(__dirname, 'admin');
+app.disable('x-powered-by');
+app.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : false);
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+});
+app.use(express.json({ limit: '32kb', strict: true }));
+app.use('/api/admin', (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
+
+const cookieOptions = { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', path: '/api/admin' };
+function sign(value) { return crypto.createHmac('sha256', process.env.SESSION_SECRET).update(value).digest('base64url'); }
+function isAuthenticated(req) {
+  const value = (req.headers.cookie || '').split(';').map(part => part.trim()).find(part => part.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
+  if (!value) return false;
+  const [expires, nonce, signature, extra] = value.split('.');
+  if (extra || !/^\d+$/.test(expires || '') || !nonce || !signature || Number(expires) < Date.now()) return false;
+  const expected = Buffer.from(sign(`${expires}.${nonce}`));
+  const actual = Buffer.from(signature);
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
+function requireAdmin(req, res, next) {
+  if (!isAuthenticated(req)) return res.status(401).json({ error: 'Session expirée. Connectez-vous à nouveau.' });
+  next();
+}
+function sameOriginJson(req, res, next) {
+  if (!req.is('application/json')) return res.status(415).json({ error: 'Requête JSON obligatoire.' });
+  const origin = req.get('origin');
+  const expected = `${req.protocol}://${req.get('host')}`;
+  if (origin && origin !== expected) return res.status(403).json({ error: 'Origine refusée.' });
+  next();
+}
+function toPublic(row) {
+  return { id: Number(row.id), n: row.name, b: row.brand, p: row.price_xof, s: row.sizes, c: row.color, cat: row.category, img: row.image_url, d: row.description, published: row.published };
+}
+function validateProduct(body) {
+  const fields = {
+    n: typeof body?.n === 'string' ? body.n.trim() : '',
+    b: typeof body?.b === 'string' ? body.b.trim() : '',
+    c: typeof body?.c === 'string' ? body.c.trim() : '',
+    cat: typeof body?.cat === 'string' ? body.cat.trim() : '',
+    img: typeof body?.img === 'string' ? body.img.trim() : '',
+    d: typeof body?.d === 'string' ? body.d.trim() : '',
+    p: Number(body?.p),
+    s: body?.s,
+    published: body?.published === undefined ? true : body.published
+  };
+  const imageOk = fields.img.startsWith('/') || fields.img.startsWith('images/') || /^https:\/\//i.test(fields.img);
+  if (!fields.n || fields.n.length > 160) return 'Le nom est obligatoire (160 caractères maximum).';
+  if (!fields.b || fields.b.length > 100) return 'La marque est obligatoire (100 caractères maximum).';
+  if (!Number.isSafeInteger(fields.p) || fields.p < 1 || fields.p > 100000000) return 'Le prix doit être un montant entier positif en FCFA.';
+  if (!Array.isArray(fields.s) || fields.s.length < 1 || fields.s.length > 20 || fields.s.some(size => !Number.isInteger(size) || size < 1 || size > 80)) return 'Saisissez au moins une pointure entière valide.';
+  fields.s = [...new Set(fields.s)].sort((a, b) => a - b);
+  if (!fields.c || fields.c.length > 100) return 'La couleur est obligatoire (100 caractères maximum).';
+  if (!fields.cat || fields.cat.length > 100) return 'La catégorie est obligatoire (100 caractères maximum).';
+  if (!imageOk || fields.img.length > 500) return 'L’image doit être un chemin local (images/…) ou une adresse HTTPS.';
+  if (fields.d.length > 2000) return 'La description est trop longue (2000 caractères maximum).';
+  if (typeof fields.published !== 'boolean') return 'Le statut de publication est invalide.';
+  return fields;
+}
+
+const adminRoute = (req, res, next) => sameOriginJson(req, res, next);
+app.post('/api/admin/login', adminRoute, (req, res) => {
+  const ip = req.ip || 'unknown';
+  const now = Date.now();
+  if (loginAttempts.size >= 5000 && !loginAttempts.has(ip)) {
+    for (const [key, value] of loginAttempts) if (value.until <= now) loginAttempts.delete(key);
+    if (loginAttempts.size >= 5000) loginAttempts.delete(loginAttempts.keys().next().value);
+  }
+  const attempt = loginAttempts.get(ip) || { count: 0, until: now + 15 * 60 * 1000 };
+  if (attempt.until <= now) { attempt.count = 0; attempt.until = now + 15 * 60 * 1000; }
+  if (attempt.count >= 5) return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans quelques minutes.' });
+  const supplied = crypto.createHash('sha256').update(String(req.body?.password || '')).digest();
+  const expected = crypto.createHash('sha256').update(process.env.ADMIN_PASSWORD).digest();
+  if (!crypto.timingSafeEqual(supplied, expected)) {
+    attempt.count += 1;
+    loginAttempts.set(ip, attempt);
+    return res.status(401).json({ error: 'Mot de passe incorrect.' });
+  }
+  loginAttempts.delete(ip);
+  const expires = String(now + SESSION_SECONDS * 1000);
+  const nonce = crypto.randomBytes(24).toString('base64url');
+  res.cookie(COOKIE, `${expires}.${nonce}.${sign(`${expires}.${nonce}`)}`, { ...cookieOptions, maxAge: SESSION_SECONDS * 1000 });
+  res.json({ authenticated: true });
+});
+app.get('/api/admin/session', (req, res) => res.json({ authenticated: isAuthenticated(req) }));
+app.post('/api/admin/logout', adminRoute, (req, res) => {
+  res.clearCookie(COOKIE, cookieOptions);
+  res.json({ authenticated: false });
+});
+app.get('/api/admin/products', requireAdmin, async (req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT * FROM products ORDER BY id DESC');
+    res.json({ products: rows.map(toPublic) });
+  } catch (error) { console.error('Lecture du catalogue admin impossible:', error.code || 'database error'); res.status(500).json({ error: 'Le catalogue est momentanément indisponible.' }); }
+});
+app.post('/api/admin/products', adminRoute, requireAdmin, async (req, res) => {
+  const product = validateProduct(req.body);
+  if (typeof product === 'string') return res.status(400).json({ error: product });
+  try {
+    const { rows: [row] } = await pool.query(
+      `INSERT INTO products (name, brand, price_xof, sizes, color, category, image_url, description, published)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [product.n, product.b, product.p, product.s, product.c, product.cat, product.img, product.d, product.published]
+    );
+    res.status(201).json({ product: toPublic(row) });
+  } catch (error) { console.error('Création d’annonce impossible:', error.code || 'database error'); res.status(500).json({ error: 'Impossible d’enregistrer cette annonce.' }); }
+});
+app.put('/api/admin/products/:id', adminRoute, requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Identifiant invalide.' });
+  const product = validateProduct(req.body);
+  if (typeof product === 'string') return res.status(400).json({ error: product });
+  try {
+    const { rows: [row] } = await pool.query(
+      `UPDATE products SET name=$1, brand=$2, price_xof=$3, sizes=$4, color=$5, category=$6,
+       image_url=$7, description=$8, published=$9, updated_at=now() WHERE id=$10 RETURNING *`,
+      [product.n, product.b, product.p, product.s, product.c, product.cat, product.img, product.d, product.published, id]
+    );
+    if (!row) return res.status(404).json({ error: 'Annonce introuvable.' });
+    res.json({ product: toPublic(row) });
+  } catch (error) { console.error('Modification d’annonce impossible:', error.code || 'database error'); res.status(500).json({ error: 'Impossible de modifier cette annonce.' }); }
+});
+app.delete('/api/admin/products/:id', adminRoute, requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Identifiant invalide.' });
+  try {
+    const result = await pool.query('DELETE FROM products WHERE id=$1', [id]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Annonce introuvable.' });
+    res.status(204).end();
+  } catch (error) { console.error('Suppression d’annonce impossible:', error.code || 'database error'); res.status(500).json({ error: 'Impossible de supprimer cette annonce.' }); }
+});
+app.get('/api/products', async (req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT * FROM products WHERE published = TRUE ORDER BY id');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ products: rows.map(toPublic) });
+  } catch (error) { console.error('Lecture du catalogue public impossible:', error.code || 'database error'); res.status(503).json({ error: 'Le catalogue est momentanément indisponible.' }); }
+});
+
+app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+for (const dir of ['css', 'js', 'images']) app.use(`/${dir}`, express.static(path.join(__dirname, dir), { fallthrough: false, maxAge: '1d' }));
+app.use('/admin', express.static(productsDir, { index: 'index.html', fallthrough: false, maxAge: 0 }));
+app.use('/api', (req, res) => res.status(404).json({ error: 'Route API introuvable.' }));
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  if (error.status === 404) return res.status(404).send('Page introuvable.');
+  if (error instanceof SyntaxError && 'body' in error) return res.status(400).json({ error: 'Format JSON invalide.' });
+  console.error('Requête refusée:', error.status || 'server error');
+  res.status(error.status || 500).send('Une erreur est survenue.');
+});
+
+const port = Number(process.env.PORT) || 3000;
+pool.query('SELECT 1').then(() => {
+  app.listen(port, () => console.log(`Momo Shoes écoute sur le port ${port}.`));
+}).catch(error => {
+  console.error(`Connexion PostgreSQL impossible (${error.code || 'erreur réseau'}). Vérifiez DATABASE_URL.`);
+  process.exit(1);
+});
