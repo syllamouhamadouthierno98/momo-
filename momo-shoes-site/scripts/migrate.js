@@ -14,7 +14,7 @@ async function main() {
     await client.query('BEGIN');
     await client.query(sql);
     await client.query(imageSql);
-    const { rows: [{ count }] = await client.query('SELECT count(*)::int AS count FROM products');
+    const { rows: [{ count }] } = await client.query('SELECT count(*)::int AS count FROM products');
     if (count === 0) {
       for (const p of seed) {
         await client.query(
