@@ -4,6 +4,9 @@ const dashboardView = $('#dashboard-view');
 const productDialog = $('#product-dialog');
 const deleteDialog = $('#delete-dialog');
 const productForm = $('#product-form');
+const imageFileInput = productForm.elements.imageFile;
+const imagePreview = $('#image-preview');
+let previewUrl = null;
 let products = [];
 let deleteId = null;
 
@@ -43,7 +46,7 @@ function render() {
     const row = document.createElement('tr');
     const info = make('td');
     const productCell = make('div', 'product-cell');
-    const image = product.img;
+    const image = product.imageUploaded ? `/api/admin/products/${product.id}/image` : product.img;
     if (image) {
       const img = make('img');
       img.src = /^https:\/\//i.test(image) ? image : `/${image.replace(/^\/+/, "")}`;
@@ -88,7 +91,12 @@ function openForm(product) {
   productForm.elements.s.value = product?.s?.join(', ') || '';
   productForm.elements.c.value = product?.c || '';
   productForm.elements.cat.value = product?.cat || '';
-  productForm.elements.img.value = product?.img || '';
+  productForm.elements.img.value = product?.imageUploaded ? '' : (product?.img || '');
+  imageFileInput.value = '';
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = null;
+  imagePreview.hidden = !product;
+  imagePreview.src = product ? (product.imageUploaded ? '/api/admin/products/' + product.id + '/image' : (/^https:\/\/\//i.test(product.img) ? product.img : '/' + product.img.replace(/^\/+/, ''))) : '';
   productForm.elements.d.value = product?.d || '';
   productForm.elements.published.checked = product?.published ?? true;
   $('#form-title').textContent = product ? 'Modifier l’annonce' : 'Nouvelle annonce';
@@ -99,11 +107,40 @@ function formProduct() {
   const form = new FormData(productForm);
   const sizes = String(form.get('s')).split(/[\s,;]+/).filter(Boolean).map(Number);
   if (!sizes.length || sizes.some(size => !Number.isInteger(size))) throw new Error('Saisissez les pointures sous la forme 38, 39, 40.');
+  const existing = products.find(item => item.id === Number(productForm.elements.id.value));
+  const imageUrl = String(form.get('img')).trim() || (imageFileInput.files[0] ? 'images/produit-1.webp' : (existing?.img || ''));
+  if (!imageUrl) throw new Error('Ajoutez une adresse d’image ou choisissez une photo à importer.');
   return {
     n: String(form.get('n')).trim(), b: String(form.get('b')).trim(), p: Number(form.get('p')),
     s: [...new Set(sizes)], c: String(form.get('c')).trim(), cat: String(form.get('cat')).trim(),
-    img: String(form.get('img')).trim(), d: String(form.get('d')).trim(), published: productForm.elements.published.checked
+    img: imageUrl, d: String(form.get('d')).trim(), published: productForm.elements.published.checked
   };
+}
+
+imageFileInput.addEventListener('change', () => {
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = null;
+  const file = imageFileInput.files[0];
+  if (!file) { imagePreview.hidden = true; return; }
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 3 * 1024 * 1024) {
+    imageFileInput.value = '';
+    imagePreview.hidden = true;
+    $('#form-message').textContent = 'Choisissez une image JPEG, PNG ou WebP de 3 Mo maximum.';
+    return;
+  }
+  previewUrl = URL.createObjectURL(file);
+  imagePreview.src = previewUrl;
+  imagePreview.hidden = false;
+  $('#form-message').textContent = '';
+});
+async function imageAsBase64(file) {
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Lecture de la photo impossible.'));
+    reader.readAsDataURL(file);
+  });
+  return String(dataUrl).split(',')[1];
 }
 
 $('#login-form').addEventListener('submit', async event => {
@@ -156,10 +193,26 @@ productForm.addEventListener('submit', async event => {
   $('#form-message').textContent = '';
   try {
     const product = formProduct();
+    const imageFile = imageFileInput.files[0];
     const id = productForm.elements.id.value;
     const result = await api(id ? `/api/admin/products/${id}` : '/api/admin/products', { method: id ? 'PUT' : 'POST', body: JSON.stringify(product) });
-    if (id) products = products.map(item => item.id === Number(id) ? result.product : item);
-    else products.unshift(result.product);
+    let saved = result.product;
+    if (imageFile) {
+      try {
+        saved = (await api(`/api/admin/products/${saved.id}/image`, {
+          method: 'PUT', body: JSON.stringify({ mime: imageFile.type, data: await imageAsBase64(imageFile) })
+        })).product;
+      } catch (uploadError) {
+        if (id) products = products.map(item => item.id === Number(id) ? saved : item);
+        else products.unshift(saved);
+        render();
+        productDialog.close();
+        $('#page-message').textContent = `Annonce enregistrée, mais la photo n’a pas été envoyée : ${uploadError.message}`;
+        return;
+      }
+    }
+    if (id) products = products.map(item => item.id === Number(id) ? saved : item);
+    else products.unshift(saved);
     render();
     productDialog.close();
     $('#page-message').textContent = id ? 'Annonce mise à jour.' : 'Nouvelle annonce créée.';

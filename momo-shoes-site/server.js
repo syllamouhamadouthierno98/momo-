@@ -31,7 +31,7 @@ app.use((req, res, next) => {
   if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
 });
-app.use(express.json({ limit: '32kb', strict: true }));
+app.use((req, res, next) => express.json({ limit: /^\/api\/admin\/products\/\d+\/image$/.test(req.path) ? '4.1mb' : '32kb', strict: true })(req, res, next));
 app.use('/api/admin', (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
 
 const cookieOptions = { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', path: '/api/admin' };
@@ -57,7 +57,7 @@ function sameOriginJson(req, res, next) {
   next();
 }
 function toPublic(row) {
-  return { id: Number(row.id), n: row.name, b: row.brand, p: row.price_xof, s: row.sizes, c: row.color, cat: row.category, img: row.image_url, d: row.description, published: row.published };
+  return { id: Number(row.id), n: row.name, b: row.brand, p: row.price_xof, s: row.sizes, c: row.color, cat: row.category, img: row.image_url, d: row.description, published: row.published, imageUploaded: Boolean(row.image_uploaded) };
 }
 function validateProduct(body) {
   const fields = {
@@ -116,7 +116,7 @@ app.post('/api/admin/logout', adminRoute, (req, res) => {
 });
 app.get('/api/admin/products', requireAdmin, async (req, res) => {
   try {
-    const { rows } = await pool.query('SELECT * FROM products ORDER BY id DESC');
+    const { rows } = await pool.query(`SELECT p.*, EXISTS(SELECT 1 FROM product_images i WHERE i.product_id=p.id) AS image_uploaded FROM products p ORDER BY p.id DESC`);
     res.json({ products: rows.map(toPublic) });
   } catch (error) { console.error('Lecture du catalogue admin impossible:', error.code || 'database error'); res.status(500).json({ error: 'Le catalogue est momentanément indisponible.' }); }
 });
@@ -138,9 +138,13 @@ app.put('/api/admin/products/:id', adminRoute, requireAdmin, async (req, res) =>
   const product = validateProduct(req.body);
   if (typeof product === 'string') return res.status(400).json({ error: product });
   try {
+    if (product.img !== `/api/products/${id}/image`) {
+      await pool.query('DELETE FROM product_images WHERE product_id=$1', [id]);
+    }
     const { rows: [row] } = await pool.query(
       `UPDATE products SET name=$1, brand=$2, price_xof=$3, sizes=$4, color=$5, category=$6,
-       image_url=$7, description=$8, published=$9, updated_at=now() WHERE id=$10 RETURNING *`,
+       image_url=$7, description=$8, published=$9, updated_at=now() WHERE id=$10
+       RETURNING *, EXISTS(SELECT 1 FROM product_images i WHERE i.product_id=products.id) AS image_uploaded`,
       [product.n, product.b, product.p, product.s, product.c, product.cat, product.img, product.d, product.published, id]
     );
     if (!row) return res.status(404).json({ error: 'Annonce introuvable.' });
@@ -156,6 +160,75 @@ app.delete('/api/admin/products/:id', adminRoute, requireAdmin, async (req, res)
     res.status(204).end();
   } catch (error) { console.error('Suppression d’annonce impossible:', error.code || 'database error'); res.status(500).json({ error: 'Impossible de supprimer cette annonce.' }); }
 });
+
+function decodeUploadedImage(data, mime) {
+  if (typeof data !== 'string' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data)) return null;
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) return null;
+  const bytes = Buffer.from(data, 'base64');
+  if (!bytes.length || bytes.length > 3 * 1024 * 1024 || bytes.toString('base64') !== data) return null;
+  const jpeg = mime === 'image/jpeg' && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const png = mime === 'image/png' && bytes.subarray(0, 8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]));
+  const webp = mime === 'image/webp' && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
+  return jpeg || png || webp ? bytes : null;
+}
+function sendProductImage(res, image) {
+  res.setHeader('Content-Type', image.mime_type);
+  res.setHeader('Content-Length', image.data.length);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.end(image.data);
+}
+app.put('/api/admin/products/:id/image', adminRoute, requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Identifiant invalide.' });
+  const image = decodeUploadedImage(req.body?.data, req.body?.mime);
+  if (!image) return res.status(400).json({ error: 'Choisissez une image JPEG, PNG ou WebP valide de 3 Mo maximum.' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const exists = await client.query('SELECT id FROM products WHERE id=$1', [id]);
+    if (!exists.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Annonce introuvable.' });
+    }
+    await client.query(
+      `INSERT INTO product_images (product_id, mime_type, data, updated_at) VALUES ($1,$2,$3,now())
+       ON CONFLICT (product_id) DO UPDATE SET mime_type=EXCLUDED.mime_type, data=EXCLUDED.data, updated_at=now()`,
+      [id, req.body.mime, image]
+    );
+    const { rows: [row] } = await client.query(
+      'UPDATE products SET image_url=$1, updated_at=now() WHERE id=$2 RETURNING *, TRUE AS image_uploaded',
+      [`/api/products/${id}/image`, id]
+    );
+    await client.query('COMMIT');
+    res.json({ product: toPublic(row) });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('Envoi de photo impossible:', error.code || 'database error');
+    res.status(500).json({ error: 'Impossible d’enregistrer cette photo.' });
+  } finally { client.release(); }
+});
+app.get('/api/admin/products/:id/image', requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Identifiant invalide.' });
+  try {
+    const { rows: [image] } = await pool.query('SELECT mime_type, data FROM product_images WHERE product_id=$1', [id]);
+    if (!image) return res.status(404).json({ error: 'Photo introuvable.' });
+    sendProductImage(res, image);
+  } catch (error) { console.error('Lecture de photo admin impossible:', error.code || 'database error'); res.status(500).json({ error: 'Impossible de lire cette photo.' }); }
+});
+app.get('/api/products/:id/image', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Identifiant invalide.' });
+  try {
+    const { rows: [image] } = await pool.query(
+      'SELECT i.mime_type, i.data FROM product_images i JOIN products p ON p.id=i.product_id WHERE i.product_id=$1 AND p.published=TRUE',
+      [id]
+    );
+    if (!image) return res.status(404).json({ error: 'Photo introuvable.' });
+    sendProductImage(res, image);
+  } catch (error) { console.error('Lecture de photo publique impossible:', error.code || 'database error'); res.status(500).json({ error: 'Impossible de lire cette photo.' }); }
+});
+
 app.get('/api/products', async (req, res) => {
   try {
     const { rows } = await pool.query('SELECT * FROM products WHERE published = TRUE ORDER BY id');
