@@ -9,10 +9,12 @@ async function main() {
   const client = await pool.connect();
   try {
     const sql = await fs.readFile(path.join(__dirname, '..', 'db', '001_products.sql'), 'utf8');
+    const imageSql = await fs.readFile(path.join(__dirname, '..', 'db', '002_product_images.sql'), 'utf8');
     const seed = JSON.parse(await fs.readFile(path.join(__dirname, '..', 'data', 'initial-products.json'), 'utf8'));
     await client.query('BEGIN');
     await client.query(sql);
-    const { rows: [{ count }] } = await client.query('SELECT count(*)::int AS count FROM products');
+    await client.query(imageSql);
+    const { rows: [{ count }] = await client.query('SELECT count(*)::int AS count FROM products');
     if (count === 0) {
       for (const p of seed) {
         await client.query(
