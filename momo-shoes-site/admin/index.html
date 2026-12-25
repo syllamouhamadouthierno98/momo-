@@ -57,7 +57,8 @@
         <label>Pointures disponibles<input name="s" required placeholder="38, 39, 40, 41"></label>
         <label>Couleur<input name="c" maxlength="100" required placeholder="Noir / Blanc"></label>
         <label>Catégorie<input name="cat" maxlength="100" required placeholder="Sneakers"></label>
-        <label class="wide">Image (chemin du site ou URL HTTPS)<input name="img" maxlength="500" required placeholder="images/produit-12.webp ou https://…"></label>
+        <label class="wide">Importer une photo<input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp"><small>JPEG, PNG ou WebP · 3 Mo maximum</small><img id="image-preview" class="image-preview" alt="Aperçu de la photo" hidden></label>
+        <label class="wide">Ou adresse de l’image<input name="img" maxlength="500" placeholder="https://… ou images/produit-12.webp"></label>
         <label class="wide">Description<textarea name="d" maxlength="2000" rows="3" placeholder="Décrivez le modèle, sa couleur et ses détails."></textarea></label>
       </div>
       <label class="publish-toggle"><input name="published" type="checkbox" checked><span class="toggle-mark"></span><span><b>Publier l’annonce</b><small>Elle sera visible dans la boutique.</small></span></label>

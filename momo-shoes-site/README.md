@@ -8,7 +8,7 @@ Le site de la boutique utilise maintenant un catalogue PostgreSQL. Les visiteurs
 - Nom, marque, prix en FCFA, pointures, couleur, catégorie, image et description.
 - Les 11 annonces existantes sont importées avec leurs identifiants et chemins d’image.
 - Les articles enregistrés dans l’ancien panier restent retirables même si un produit a disparu.
-- Les images peuvent utiliser un fichier du site (`images/produit-12.webp`) ou une adresse HTTPS. L’envoi de fichiers image n’est pas activé.
+- Les images peuvent utiliser un fichier du site (`images/produit-12.webp`), une adresse HTTPS, ou être envoyées depuis le dashboard (JPEG, PNG, WebP, 3 Mo maximum). Les fichiers importés sont conservés dans PostgreSQL.
 
 ## Configuration locale
 
@@ -35,5 +35,8 @@ Le serveur Node doit rester en ligne et le service PostgreSQL doit être accessi
 - Session administrateur : `GET /api/admin/session`
 - Connexion / déconnexion : `POST /api/admin/login`, `POST /api/admin/logout`
 - Gestion du catalogue : `GET/POST /api/admin/products`, `PUT/DELETE /api/admin/products/:id`
+- Photos : `PUT /api/admin/products/:id/image` (session admin), affichage public uniquement pour les annonces publiées (`GET /api/products/:id/image`).
+
+La commande `npm run db:migrate` applique aussi la migration `002_product_images.sql`. Les images stockées en base restent disponibles après un redémarrage de l’hébergeur.
 
 Toutes les opérations de gestion exigent une session administrateur. Aucune information de connexion à PostgreSQL n’est envoyée au navigateur.

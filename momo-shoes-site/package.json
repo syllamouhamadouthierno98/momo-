@@ -4,7 +4,7 @@
   "private": true,
   "description": "Boutique Momo Shoes avec catalogue PostgreSQL et tableau de bord admin",
   "scripts": {
-    "start": "node server.js",
+    "start": "node scripts/migrate.js && node server.js",
     "db:migrate": "node scripts/migrate.js"
   },
   "engines": {
