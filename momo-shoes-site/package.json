@@ -5,14 +5,16 @@
   "description": "Boutique Momo Shoes avec catalogue PostgreSQL et tableau de bord admin",
   "scripts": {
     "start": "node scripts/migrate.js && node server.js",
-    "db:migrate": "node scripts/migrate.js"
+    "db:migrate": "node scripts/migrate.js",
+    "test": "node --test"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.9.0"
   },
   "dependencies": {
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "pg": "^8.13.1"
+    "pg": "^8.13.1",
+    "sharp": "^0.35.6"
   }
 }
