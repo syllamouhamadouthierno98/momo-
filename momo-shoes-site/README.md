@@ -12,7 +12,7 @@ Le site de la boutique utilise maintenant un catalogue PostgreSQL. Les visiteurs
 
 ## Configuration locale
 
-Prérequis : Node.js 20 ou plus récent et une base PostgreSQL accessible. Créez une base dans un service PostgreSQL auquel le propriétaire du site a accès (par exemple Neon ou un autre hébergeur), puis copiez sa chaîne de connexion.
+Prérequis : Node.js 20.9 ou plus récent et une base PostgreSQL accessible. Créez une base dans un service PostgreSQL auquel le propriétaire du site a accès (par exemple Neon ou un autre hébergeur), puis copiez sa chaîne de connexion.
 
 Dans ce dossier :
 
@@ -27,9 +27,24 @@ Sur un hébergeur qui termine HTTPS devant Node, définissez `NODE_ENV=productio
 
 Le serveur Node doit rester en ligne et le service PostgreSQL doit être accessible depuis cet hébergeur. Un hébergement de fichiers statiques seul (par exemple GitHub Pages) ne peut pas exécuter l’API ni protéger le tableau de bord.
 
+## Référencement
+
+Le serveur produit le HTML complet de chaque page : titre, description, canonical, Open Graph et données structurées (`lib/seo.js`). Les gabarits partagés avec le navigateur sont dans `js/views.js`.
+
+- Les annonces identiques (nom, marque, couleur, catégorie et pointures) partagent une seule adresse canonique ; le sitemap ne liste que celle-ci. Une fiche avec plusieurs photos vaut mieux que plusieurs fiches identiques.
+- `/admin`, `/api` et `/commande` sont en `noindex`. `/admin` n'est pas bloqué dans `robots.txt`, sinon Google ne pourrait pas lire cette consigne.
+- Les anciens liens `/#produit-3` ou `/#boutique` redirigent vers les nouvelles pages.
+
+## Tests
+
+`npm test` lance la suite automatique, sans base PostgreSQL.
+
 ## Routes
 
-- Boutique : `/`
+- Pages publiques : `/`, `/boutique`, `/collections`, `/collections/:categorie`, `/produit/:id-nom`, `/a-propos`, `/contact`
+- Commande : `/commande` (non indexée)
+- Référencement : `/robots.txt` et `/sitemap.xml` (généré depuis les annonces publiées)
+- Photos redimensionnées : `/media/:id/400.webp`, `800.webp`, `1200.jpg`
 - Tableau de bord : `/admin`
 - Catalogue public : `GET /api/products`
 - Session administrateur : `GET /api/admin/session`
