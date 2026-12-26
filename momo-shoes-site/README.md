@@ -30,6 +30,8 @@ Le serveur Node doit rester en ligne et le service PostgreSQL doit être accessi
 ## Routes
 
 - Boutique : `/`
+- Référencement : `/robots.txt` et `/sitemap.xml` (URL publiques uniquement ; à compléter si de nouvelles pages reçoivent leur propre adresse, sans `#`)
+- Validation Google Search Console : `/google9ca65ecc480a5d30.html` (à conserver)
 - Tableau de bord : `/admin`
 - Catalogue public : `GET /api/products`
 - Session administrateur : `GET /api/admin/session`

@@ -238,6 +238,7 @@ app.get('/api/products', async (req, res) => {
 });
 
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+for (const file of ['robots.txt', 'sitemap.xml', 'google9ca65ecc480a5d30.html']) app.get(`/${file}`, (req, res) => res.sendFile(path.join(__dirname, file)));
 for (const dir of ['css', 'js', 'images']) app.use(`/${dir}`, express.static(path.join(__dirname, dir), { fallthrough: false, maxAge: '1d' }));
 app.use('/admin', express.static(productsDir, { index: 'index.html', fallthrough: false, maxAge: 0 }));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Route API introuvable.' }));

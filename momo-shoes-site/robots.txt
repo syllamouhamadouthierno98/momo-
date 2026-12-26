@@ -1,0 +1,7 @@
+# /admin n'est pas bloqué ici : la page porte une balise noindex,
+# que Google doit pouvoir lire pour ne pas l'indexer.
+# /api/products doit rester accessible : la boutique s'affiche grâce à lui.
+User-agent: *
+Disallow: /api/admin/
+
+Sitemap: https://momo-shoes.com/sitemap.xml
