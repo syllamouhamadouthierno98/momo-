@@ -4,6 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const express = require('express');
 const { Pool } = require('pg');
+const views = require('./js/views');
+const seo = require('./lib/seo');
+const images = require('./lib/images');
 
 const required = ['DATABASE_URL', 'ADMIN_PASSWORD', 'SESSION_SECRET'];
 const missing = required.filter(key => !process.env[key]);
@@ -29,6 +32,7 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options', 'DENY');
   if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  if (/^\/(admin|api)(\/|$)/i.test(req.path)) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   next();
 });
 app.use((req, res, next) => express.json({ limit: /^\/api\/admin\/products\/\d+\/image$/.test(req.path) ? '4.1mb' : '32kb', strict: true })(req, res, next));
@@ -57,7 +61,8 @@ function sameOriginJson(req, res, next) {
   next();
 }
 function toPublic(row) {
-  return { id: Number(row.id), n: row.name, b: row.brand, p: row.price_xof, s: row.sizes, c: row.color, cat: row.category, img: row.image_url, d: row.description, published: row.published, imageUploaded: Boolean(row.image_uploaded) };
+  const updated = row.updated_at ? new Date(row.updated_at) : null;
+  return { id: Number(row.id), n: row.name, b: row.brand, p: row.price_xof, s: row.sizes, c: row.color, cat: row.category, img: row.image_url, d: row.description, published: row.published, imageUploaded: Boolean(row.image_uploaded), v: updated ? updated.getTime().toString(36) : '', updated: updated ? updated.toISOString() : '' };
 }
 function validateProduct(body) {
   const fields = {
@@ -237,11 +242,88 @@ app.get('/api/products', async (req, res) => {
   } catch (error) { console.error('Lecture du catalogue public impossible:', error.code || 'database error'); res.status(503).json({ error: 'Le catalogue est momentanément indisponible.' }); }
 });
 
-app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
-for (const file of ['robots.txt', 'sitemap.xml', 'google9ca65ecc480a5d30.html']) app.get(`/${file}`, (req, res) => res.sendFile(path.join(__dirname, file)));
-for (const dir of ['css', 'js', 'images']) app.use(`/${dir}`, express.static(path.join(__dirname, dir), { fallthrough: false, maxAge: '1d' }));
+// Photos redimensionnées et mises en cache, pour les annonces publiées uniquement.
+app.get('/media/:id/:variant', async (req, res) => {
+  const id = Number(req.params.id);
+  const { variant } = req.params;
+  if (!Number.isSafeInteger(id) || id < 1 || !images.VARIANTS.has(variant)) return res.status(404).send('Photo introuvable.');
+  try {
+    const { rows: [row] } = await pool.query('SELECT image_url, updated_at FROM products WHERE id=$1 AND published=TRUE', [id]);
+    if (!row) return res.status(404).send('Photo introuvable.');
+    const version = new Date(row.updated_at).getTime().toString(36);
+    const bytes = await images.variantOf(`${id}-${version}`, variant, async () => {
+      const uploaded = /^\/?api\/products\/(\d+)\/image$/.exec(row.image_url);
+      if (!uploaded) return images.readStatic(__dirname, row.image_url);
+      if (Number(uploaded[1]) !== id) return null;
+      const { rows: [image] } = await pool.query('SELECT data FROM product_images WHERE product_id=$1', [id]);
+      return image?.data;
+    });
+    if (!bytes) return res.status(404).send('Photo introuvable.');
+    res.setHeader('Cache-Control', req.query.v === version ? 'public, max-age=31536000, immutable' : 'public, max-age=300');
+    res.type(variant.endsWith('.jpg') ? 'image/jpeg' : 'image/webp').send(bytes);
+  } catch (error) { console.error('Photo optimisée impossible:', error.code || 'image error'); res.status(500).send('Photo indisponible.'); }
+});
+
+const layout = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+const assetHash = crypto.createHash('sha256');
+for (const file of ['css/style.css', 'js/views.js', 'js/main.js']) assetHash.update(fs.readFileSync(path.join(__dirname, file)));
+const assetVersion = assetHash.digest('hex').slice(0, 10);
+function sendPage(res, status, meta, main) {
+  const html = layout
+    .replace(/__V__/g, assetVersion)
+    .replace('<!--head-->', () => seo.renderHead(meta))
+    .replace('<!--main-->', () => main)
+    .replace('<!--pay-->', () => views.payTiles())
+    .replace(`<a href="${meta.path}" data-nav>`, match => match.replace('data-nav', 'class="on" aria-current="page"'))
+    .replace(/ data-nav/g, '');
+  res.status(status).setHeader('Cache-Control', 'no-cache');
+  res.type('html').send(html);
+}
+const notFound = res => sendPage(res, 404, seo.meta.introuvable(), views.pages.introuvable());
+const unavailable = res => { res.setHeader('Retry-After', '120'); sendPage(res, 503, seo.meta.indisponible(), views.pages.indisponible()); };
+// Fournit le catalogue publié au gestionnaire, ou répond 503 (jamais une page vide indexable).
+const withCatalogue = handler => async (req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT * FROM products WHERE published = TRUE ORDER BY id');
+    handler(req, res, rows.map(toPublic));
+  } catch (error) { console.error('Page indisponible:', error.code || error.message); unavailable(res); }
+};
+for (const [route, name] of [['/', 'accueil'], ['/boutique', 'boutique'], ['/collections', 'collections']]) {
+  app.get(route, withCatalogue((req, res, P) => sendPage(res, 200, seo.meta[name](P), views.pages[name](P))));
+}
+for (const [route, name] of [['/a-propos', 'apropos'], ['/contact', 'contact'], ['/commande', 'commande']]) {
+  app.get(route, (req, res) => sendPage(res, 200, seo.meta[name](), views.pages[name]()));
+}
+app.get('/collections/:slug', withCatalogue((req, res, P) => {
+  const category = views.categories(P).find(c => c.slug === req.params.slug);
+  if (!category) return notFound(res);
+  sendPage(res, 200, seo.meta.collection(P, category), views.pages.collection(P, category));
+}));
+app.get('/produit/:slug', withCatalogue((req, res, P) => {
+  const id = Number(/^(\d+)(?:-|$)/.exec(req.params.slug)?.[1]);
+  const product = P.find(p => p.id === id);
+  if (!product) return notFound(res);
+  if (req.path !== views.productPath(product)) return res.redirect(301, views.productPath(product));
+  const canonical = seo.canonicalProducts(P).byId.get(product.id);
+  sendPage(res, 200, seo.productMeta(product, canonical), views.pages.produit(P, product, seo.suggestionsFor(P, product)));
+}));
+app.get('/index.html', (req, res) => res.redirect(301, '/'));
+app.get('/sitemap.xml', async (req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT * FROM products WHERE published = TRUE ORDER BY id');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.type('application/xml').send(seo.sitemap(rows.map(toPublic)));
+  } catch (error) { console.error('Sitemap indisponible:', error.code || 'database error'); res.setHeader('Retry-After', '120'); res.status(503).send('Sitemap momentanément indisponible.'); }
+});
+for (const file of ['robots.txt', 'google9ca65ecc480a5d30.html']) app.get(`/${file}`, (req, res) => res.sendFile(path.join(__dirname, file)));
+for (const dir of ['css', 'js', 'images']) app.use(`/${dir}`, express.static(path.join(__dirname, dir), {
+  fallthrough: false,
+  maxAge: '1d',
+  setHeaders: res => { if (res.req.query.v === assetVersion) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); }
+}));
 app.use('/admin', express.static(productsDir, { index: 'index.html', fallthrough: false, maxAge: 0 }));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Route API introuvable.' }));
+app.use((req, res, next) => (req.method === 'GET' || req.method === 'HEAD') ? notFound(res) : next());
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
   if (error.status === 404) return res.status(404).send('Page introuvable.');
@@ -250,8 +332,10 @@ app.use((error, req, res, next) => {
   res.status(error.status || 500).send('Une erreur est survenue.');
 });
 
+module.exports = { app, pool };
+
 const port = Number(process.env.PORT) || 3000;
-pool.query('SELECT 1').then(() => {
+if (require.main === module) pool.query('SELECT 1').then(() => {
   app.listen(port, () => console.log(`Momo Shoes écoute sur le port ${port}.`));
 }).catch(error => {
   console.error(`Connexion PostgreSQL impossible (${error.code || 'erreur réseau'}). Vérifiez DATABASE_URL.`);
