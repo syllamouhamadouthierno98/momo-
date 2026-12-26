@@ -85,6 +85,22 @@ test('les fiches en double pointent vers une seule canonical, avec sa propre pho
   assert.match(body, /rel="canonical" href="https:\/\/momo-shoes\.com\/produit\/18-nike-reactx-white"/);
 });
 
+test('mêmes numéros de téléphone sur toutes les pages et dans les données structurées', async () => {
+  for (const path of ['/', '/contact', '/a-propos']) {
+    const { body } = await get(path);
+    assert.deepEqual([...new Set([...body.matchAll(/tel:(\+\d+)/g)].map(m => m[1]))], ['+221768802071', '+221786600410'], path);
+    assert.equal(graph(body).find(n => n['@type'] === 'ShoeStore').telephone, '+221768802071');
+  }
+});
+
+test('hiérarchie des titres sans niveau sauté', async () => {
+  for (const path of await sitemapPaths()) {
+    const levels = [...(await get(path)).body.matchAll(/<h([1-6])/g)].map(m => Number(m[1]));
+    assert.equal(levels[0], 1, path);
+    levels.forEach((level, i) => assert.ok(i === 0 || level <= levels[i - 1] + 1, path));
+  }
+});
+
 test('redirections et 404', async () => {
   const { status, res } = await get('/produit/4');
   assert.equal(status, 301);
